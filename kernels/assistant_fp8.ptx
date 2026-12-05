@@ -1,0 +1,49 @@
+// H2 W8A8 assistant head epilogue. Matrix products accumulate in FP32;
+// x and weight scales are per activation/output row. Logits stay FP32 until
+// the existing assistant selection path performs its BF16 rounding.
+.version 8.7
+.target sm_120
+.address_size 64
+
+.visible .entry assistant_fp8_scale_f32(
+    .param .u64 out_f32, .param .u64 in_f32,
+    .param .u64 activation_scales_f32, .param .u64 weight_scales_f32,
+    .param .u32 rows, .param .u32 width)
+.reqntid 256, 1, 1
+{
+    .reg .pred %p0;
+    .reg .u32 %r<4>;
+    .reg .u64 %d<13>;
+    .reg .f32 %f<5>;
+    ld.param.u64 %d0, [out_f32];
+    ld.param.u64 %d1, [in_f32];
+    ld.param.u64 %d2, [activation_scales_f32];
+    ld.param.u64 %d3, [weight_scales_f32];
+    ld.param.u32 %r0, [rows];
+    ld.param.u32 %r1, [width];
+    mov.u32 %r2, %ctaid.x;
+    mov.u32 %r3, %tid.x;
+    mul.wide.u32 %d4, %r2, 256;
+    cvt.u64.u32 %d5, %r3;
+    add.u64 %d4, %d4, %d5;
+    mul.wide.u32 %d5, %r0, %r1;
+    setp.ge.u64 %p0, %d4, %d5;
+    @%p0 ret;
+    cvt.u64.u32 %d6, %r1;
+    div.u64 %d7, %d4, %d6;
+    rem.u64 %d8, %d4, %d6;
+    shl.b64 %d9, %d4, 2;
+    add.u64 %d10, %d1, %d9;
+    shl.b64 %d11, %d7, 2;
+    add.u64 %d11, %d2, %d11;
+    shl.b64 %d12, %d8, 2;
+    add.u64 %d12, %d3, %d12;
+    ld.global.f32 %f0, [%d10];
+    ld.global.f32 %f1, [%d11];
+    ld.global.f32 %f2, [%d12];
+    mul.rn.f32 %f3, %f0, %f1;
+    mul.rn.f32 %f4, %f3, %f2;
+    add.u64 %d9, %d0, %d9;
+    st.global.f32 [%d9], %f4;
+    ret;
+}
